@@ -1,0 +1,28 @@
+{
+  "name": "SU NEWS · 粉丝专刊",
+  "short_name": "SU NEWS",
+  "description": "苏新皓粉丝电子杂志 SU NEWS，本期报道、往期回顾与信号灯社区。",
+  "lang": "zh-CN",
+  "dir": "ltr",
+  "start_url": "./",
+  "scope": "./",
+  "display": "standalone",
+  "display_override": ["standalone", "minimal-ui", "browser"],
+  "orientation": "portrait",
+  "background_color": "#fff8f6",
+  "theme_color": "#f52d1a",
+  "icons": [
+    {
+      "src": "./icon-192.png",
+      "sizes": "192x192",
+      "type": "image/png",
+      "purpose": "any"
+    },
+    {
+      "src": "./icon-512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "any"
+    }
+  ]
+}
