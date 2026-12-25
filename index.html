@@ -766,10 +766,18 @@ textarea{resize:vertical}
   .arow .dt{display:none}
   .modal{padding:18px}
 }
+
+/* 首屏加载态（数据未就绪时显示，避免误报错误画面） */
+.boot-screen{min-height:100vh;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:16px;background:var(--paper)}
+.boot-logo{font-family:var(--serif);font-size:26px;letter-spacing:.18em;color:var(--accent);font-weight:700}
+.boot-sub{font-size:11px;letter-spacing:.24em;color:var(--mute)}
+.boot-bar{width:86px;height:2px;background:var(--line);border-radius:2px;overflow:hidden}
+.boot-bar i{display:block;width:40%;height:100%;background:var(--accent);border-radius:2px;animation:bootslide 1.1s ease-in-out infinite}
+@keyframes bootslide{0%{transform:translateX(-100%)}100%{transform:translateX(250%)}}
 </style>
 </head>
 <body>
-<div id="app"></div>
+<div id="app"><div class="boot-screen"><div class="boot-logo">SU NEWS</div><div class="boot-bar"><i></i></div><div class="boot-sub">LOADING</div></div></div>
 <div id="modals"></div>
 <script>
 /* ==========================================================
@@ -811,6 +819,7 @@ const state = {
   openComments:{}
 };
 let sb = null;
+let BOOTED = false;
 
 const $ = s => document.querySelector(s);
 const $$ = s => Array.from(document.querySelectorAll(s));
@@ -1072,6 +1081,18 @@ async function loadAll(){
   if(state.site && typeof state.site.suText==='string'){
     state.site.suText = state.site.suText.replace(/TF\s*家族\s*四代练习生/g,'TF 家族三代练习生');
   }
+  saveSiteCache();
+}
+
+const SITE_CACHE_KEY='sunews.site.cache';
+function saveSiteCache(){
+  try{ localStorage.setItem(SITE_CACHE_KEY, JSON.stringify(state.site||{})); }catch(e){}
+}
+function readSiteCache(){
+  try{
+    const v=JSON.parse(localStorage.getItem(SITE_CACHE_KEY)||'null');
+    return (v && typeof v==='object') ? {...BLANK_SITE, ...v} : null;
+  }catch(e){ return null; }
 }
 
 async function persistSite(){
@@ -4371,8 +4392,18 @@ function parseRoute(){
   return {name:'home'};
 }
 let lastRouteKey='';
+
 function render(){
   state.route=parseRoute();
+  /* 链接里的报道已不存在（被删除／链接不完整）时，直接回到首页，不显示错误页 */
+  if(state.route.name==='read'){
+    const rid=state.route.id;
+    const hit=rid ? (state.articles||[]).some(a=>a.id===rid) : false;
+    if(!hit){
+      try{ history.replaceState(null,'',location.pathname+location.search+'#/'); }catch(e){ location.hash='#/'; }
+      state.route={name:'home',id:''};
+    }
+  }
   if(state.route.name!=='editor') state.editing=null;
   const rk=state.route.name+'/'+(state.route.id||'');
   if(rk!==lastRouteKey){
@@ -4387,6 +4418,12 @@ function render(){
   document.documentElement.style.setProperty('--accent', accent);
   document.documentElement.style.setProperty('--accent-soft', hexSoft(accent));
   const app=$('#app');
+  if(!BOOTED){
+    /* 首屏数据还没到：只铺一层底色，避免出现“找不到这篇报道”之类的误报画面 */
+    app.innerHTML = '<div class="boot-screen"><div class="boot-logo">SU NEWS</div>'+
+      '<div class="boot-bar"><i></i></div><div class="boot-sub">LOADING</div></div>';
+    return;
+  }
   app.innerHTML = headerMarkup() + bodyView() +
     ((state.route.name==='admin'||state.route.name==='editor') ? '' : footerMarkup());
   $$('.modal, .mask').forEach(el=>{ if(el.parentElement===document.body) el.remove(); });
@@ -4546,6 +4583,9 @@ function seedDemo(){
 
 async function boot(){
   state.localAuthed = sessionStorage.getItem('sunews.local')==='1';
+  /* 先用上次缓存的站点配置把开屏广告立刻放出来，免得数据没到之前看到空白/加载页 */
+  const cachedSite=readSiteCache();
+  if(cachedSite){ state.site=cachedSite; try{ maybeShowSplash(); }catch(e){} }
   const cfg=cloudCfg();
   if(cfg.url && cfg.key){
     try{
@@ -4557,12 +4597,13 @@ async function boot(){
       state.user=data && data.session ? data.session.user : null;
       sb.auth.onAuthStateChange((_ev,session)=>{
         state.user=session?session.user:null;
+        if(!BOOTED) return;
         if(!state.user && state.route.name!=='login') render();
       });
-      await loadAll();
+      await Promise.race([loadAll(), new Promise(r=>setTimeout(r,15000))]);
     }catch(e){
       state.mode='local';
-      await loadAll();
+      try{ await Promise.race([loadAll(), new Promise(r=>setTimeout(r,8000))]); }catch(e2){}
       toast('云端连接失败，已切回本地模式',true);
     }
   }else{
@@ -4570,8 +4611,9 @@ async function boot(){
     seedDemo();
     await loadAll();
   }
-  render();
   maybeShowSplash();
+  BOOTED = true;
+  render();
   document.addEventListener('click',onBrandTap);
   window.addEventListener('hashchange',()=>render());
 }
